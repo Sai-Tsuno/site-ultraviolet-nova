@@ -1,0 +1,2520 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>ULTRAVIOLET NOVA — 宇宙重力＆アンビエントシンセ・スタジオ</title>
+  <style>
+    /* ==========================================================================
+       基本テーマ変数（カラーテーマ切替時にJavaScriptから動的に更新）
+       ========================================================================== */
+    :root {
+      --bg-void: #05040c;
+      --bg-panel: rgba(9, 7, 20, 0.74);
+      --bg-panel-hover: rgba(18, 14, 38, 0.86);
+      --accent-primary: #a57cff;
+      --accent-secondary: #6ce5ff;
+      --accent-gold: #e6caa0;
+      --accent-gold-dim: rgba(230, 202, 160, 0.32);
+      --accent-gold-faint: rgba(230, 202, 160, 0.12);
+      --accent-glow: rgba(165, 124, 255, 0.34);
+      --text-primary: #f4efe6;
+      --text-secondary: rgba(235, 228, 218, 0.72);
+      --text-muted: rgba(214, 204, 194, 0.44);
+      --border-hairline: rgba(230, 202, 160, 0.18);
+      --border-strong: rgba(230, 202, 160, 0.44);
+      --font-display: "Shippori Mincho", "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif JP", Georgia, serif;
+      --font-sans: "Yu Gothic UI", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+      --font-mono: "Cascadia Mono", "Consolas", "SFMono-Regular", "BIZ UDGothic", monospace;
+      --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-void);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    /* ==========================================================================
+       メインキャンバス・背景グレイン・天文観測フレーム
+       ========================================================================== */
+    #cosmos-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: crosshair;
+      z-index: 1;
+    }
+
+    /* 微細フィルムグレイン（SVGフラクタルノイズのオフライン生成） */
+    .grain-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      opacity: 0.055;
+      mix-blend-mode: overlay;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 220 220' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='grainFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23grainFilter)'/%3E%3C/svg%3E");
+      background-size: 220px 220px;
+    }
+
+    /* 周辺ビネット（深宇宙の奥行きを強調） */
+    .vignette-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      background: radial-gradient(
+        circle at 50% 50%,
+        transparent 46%,
+        rgba(3, 2, 10, 0.36) 78%,
+        rgba(2, 1, 7, 0.78) 100%
+      );
+    }
+
+    /* スナップショット時の微細なシャッターフラッシュ */
+    .shutter-flash {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      pointer-events: none;
+      background: radial-gradient(circle, rgba(255, 245, 224, 0.42), rgba(180, 145, 255, 0.14));
+      opacity: 0;
+      transition: opacity 0.45s var(--ease-out-expo);
+    }
+    .shutter-flash.active {
+      opacity: 1;
+      transition: opacity 0.05s linear;
+    }
+
+    /* 天文台レティクル装飾（観賞モード時に連動フェード） */
+    .observatory-frame {
+      position: fixed;
+      inset: 14px;
+      z-index: 4;
+      pointer-events: none;
+      border: 1px solid rgba(230, 202, 160, 0.06);
+      transition: opacity 0.6s var(--ease-out-expo);
+    }
+
+    .frame-corner {
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      border-color: var(--accent-gold-dim);
+      border-style: solid;
+      border-width: 0;
+    }
+    .frame-corner.tl { top: -1px; left: -1px; border-top-width: 1px; border-left-width: 1px; }
+    .frame-corner.tr { top: -1px; right: -1px; border-top-width: 1px; border-right-width: 1px; }
+    .frame-corner.bl { bottom: -1px; left: -1px; border-bottom-width: 1px; border-left-width: 1px; }
+    .frame-corner.br { bottom: -1px; right: -1px; border-bottom-width: 1px; border-right-width: 1px; }
+
+    /* ==========================================================================
+       UIレイヤー全体制御（Hキーで完全非表示の観賞モード）
+       ========================================================================== */
+    .ui-chrome {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      pointer-events: none;
+      transition: opacity 0.55s var(--ease-out-expo), transform 0.55s var(--ease-out-expo);
+    }
+
+    body.zen-mode .ui-chrome,
+    body.zen-mode .observatory-frame {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    body.zen-mode .ui-chrome * {
+      pointer-events: none !important;
+    }
+
+    /* 起動時のスタガードアニメーション */
+    @keyframes fadeSlideIn {
+      from {
+        opacity: 0;
+        transform: translateY(10px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* ==========================================================================
+       左上：タイトル・天文観測プレート
+       ========================================================================== */
+    .brand-plate {
+      position: absolute;
+      top: 28px;
+      left: 32px;
+      pointer-events: auto;
+      animation: fadeSlideIn 0.9s var(--ease-out-expo) 0.1s both;
+    }
+
+    .brand-eyebrow {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.24em;
+      color: var(--accent-gold);
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+
+    .brand-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent-primary);
+      box-shadow: 0 0 10px var(--accent-primary), 0 0 20px var(--accent-glow);
+      animation: pulseBeacon 2.8s ease-in-out infinite;
+    }
+
+    @keyframes pulseBeacon {
+      0%, 100% { opacity: 0.65; transform: scale(0.9); }
+      50% { opacity: 1; transform: scale(1.2); }
+    }
+
+    .brand-title {
+      font-family: var(--font-display);
+      font-weight: 500;
+      font-size: clamp(20px, 2.3vw, 28px);
+      letter-spacing: 0.24em;
+      line-height: 1.15;
+      color: var(--text-primary);
+      text-shadow: 0 2px 24px rgba(130, 92, 255, 0.35);
+    }
+
+    .brand-divider {
+      width: 140px;
+      height: 1px;
+      margin: 9px 0 8px;
+      background: linear-gradient(90deg, var(--accent-gold), var(--accent-primary), transparent);
+      opacity: 0.68;
+    }
+
+    .brand-subtitle {
+      font-size: 11px;
+      letter-spacing: 0.16em;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .scene-readout {
+      color: var(--accent-gold);
+      font-family: var(--font-display);
+      letter-spacing: 0.12em;
+    }
+
+    /* ==========================================================================
+       右上：クイックアクションバー
+       ========================================================================== */
+    .top-actions {
+      position: absolute;
+      top: 28px;
+      right: 32px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: auto;
+      animation: fadeSlideIn 0.9s var(--ease-out-expo) 0.2s both;
+    }
+
+    .instrument-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 36px;
+      padding: 0 13px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-hairline);
+      border-radius: 3px;
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      transition: background 0.25s ease, border-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease, transform 0.15s ease;
+    }
+
+    .instrument-btn:hover {
+      background: var(--bg-panel-hover);
+      border-color: var(--border-strong);
+      box-shadow: 0 0 18px rgba(165, 124, 255, 0.18);
+    }
+
+    .instrument-btn:active {
+      transform: translateY(1px);
+    }
+
+    .instrument-btn.is-active {
+      border-color: var(--accent-gold);
+      background: rgba(230, 202, 160, 0.12);
+      color: var(--accent-gold);
+      box-shadow: 0 0 20px rgba(230, 202, 160, 0.16), inset 0 0 12px rgba(230, 202, 160, 0.06);
+    }
+
+    .instrument-btn svg {
+      width: 14px;
+      height: 14px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex-shrink: 0;
+    }
+
+    .kbd-tag {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      padding: 1px 5px;
+      border: 1px solid var(--border-hairline);
+      border-radius: 2px;
+      color: var(--text-muted);
+      letter-spacing: 0;
+    }
+
+    /* 音響ビジュアライザーの小型バー */
+    .audio-bars {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 2px;
+      height: 12px;
+      width: 16px;
+    }
+
+    .audio-bar {
+      width: 2px;
+      height: 3px;
+      background: currentColor;
+      border-radius: 1px;
+      transition: height 0.08s linear;
+    }
+
+    /* ==========================================================================
+       右サイド：折り畳み式コントロールパネル（精密観測ドック）
+       ========================================================================== */
+    .control-dock {
+      position: absolute;
+      top: 78px;
+      right: 32px;
+      width: 312px;
+      max-height: calc(100vh - 118px);
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-hairline);
+      border-radius: 4px;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow: 0 22px 54px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 245, 224, 0.06);
+      pointer-events: auto;
+      overflow: hidden;
+      transform-origin: top right;
+      transition: transform 0.45s var(--ease-out-expo), opacity 0.35s var(--ease-out-expo), max-height 0.45s var(--ease-out-expo);
+      animation: fadeSlideIn 0.9s var(--ease-out-expo) 0.3s both;
+    }
+
+    .control-dock::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, var(--accent-gold), var(--accent-primary), transparent);
+      opacity: 0.65;
+    }
+
+    .control-dock.collapsed {
+      opacity: 0;
+      transform: translateX(24px) scale(0.97);
+      pointer-events: none;
+    }
+
+    .dock-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 13px 16px 11px;
+      border-bottom: 1px solid var(--accent-gold-faint);
+      flex-shrink: 0;
+    }
+
+    .dock-heading {
+      font-family: var(--font-display);
+      font-size: 12px;
+      letter-spacing: 0.2em;
+      color: var(--accent-gold);
+    }
+
+    .dock-code {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      color: var(--text-muted);
+      letter-spacing: 0.14em;
+    }
+
+    .dock-scroll {
+      padding: 14px 16px 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 17px;
+      scrollbar-width: thin;
+      scrollbar-color: var(--accent-gold-dim) transparent;
+    }
+
+    .dock-scroll::-webkit-scrollbar {
+      width: 4px;
+    }
+    .dock-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .dock-scroll::-webkit-scrollbar-thumb {
+      background: var(--accent-gold-dim);
+      border-radius: 2px;
+    }
+
+    .section-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10.5px;
+      letter-spacing: 0.16em;
+      color: var(--text-secondary);
+      margin-bottom: 9px;
+    }
+
+    .section-label span.en {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      color: var(--text-muted);
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+
+    /* プリセットシーン（2x2 精密カード） */
+    .scene-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+    }
+
+    .scene-btn {
+      position: relative;
+      text-align: left;
+      padding: 9px 10px 8px;
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid rgba(230, 202, 160, 0.12);
+      border-radius: 3px;
+      color: var(--text-primary);
+      cursor: pointer;
+      transition: all 0.24s var(--ease-out-expo);
+      overflow: hidden;
+    }
+
+    .scene-btn:hover {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(230, 202, 160, 0.34);
+    }
+
+    .scene-btn.is-active {
+      background: linear-gradient(135deg, rgba(165, 124, 255, 0.16), rgba(230, 202, 160, 0.1));
+      border-color: var(--accent-gold);
+      box-shadow: inset 0 0 14px rgba(165, 124, 255, 0.14);
+    }
+
+    .scene-btn.is-active::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 2px;
+      height: 100%;
+      background: var(--accent-gold);
+    }
+
+    .scene-name {
+      display: block;
+      font-family: var(--font-display);
+      font-size: 12px;
+      letter-spacing: 0.06em;
+      color: var(--text-primary);
+      margin-bottom: 2px;
+    }
+
+    .scene-en {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 9px;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+    }
+
+    .scene-btn.is-active .scene-name {
+      color: var(--accent-gold);
+    }
+
+    /* カラーテーマ選択 */
+    .theme-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+    }
+
+    .theme-btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 9px;
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid rgba(230, 202, 160, 0.12);
+      border-radius: 3px;
+      color: var(--text-secondary);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      transition: all 0.22s ease;
+    }
+
+    .theme-btn:hover {
+      border-color: rgba(230, 202, 160, 0.34);
+      color: var(--text-primary);
+    }
+
+    .theme-btn.is-active {
+      border-color: var(--accent-gold);
+      background: rgba(230, 202, 160, 0.1);
+      color: var(--text-primary);
+    }
+
+    .theme-swatch {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      box-shadow: 0 0 8px rgba(0, 0, 0, 0.4);
+    }
+
+    /* パラメータスライダー */
+    .param-list {
+      display: flex;
+      flex-direction: column;
+      gap: 13px;
+    }
+
+    .param-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .param-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }
+
+    .param-value {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--accent-gold);
+      letter-spacing: 0.05em;
+    }
+
+    /* カスタムレンジスライダー（精密ダイヤ型ノブ） */
+    input[type="range"].cosmos-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 16px;
+      background: transparent;
+      cursor: pointer;
+      outline: none;
+    }
+
+    input[type="range"].cosmos-slider::-webkit-slider-runnable-track {
+      height: 2px;
+      background: linear-gradient(90deg, rgba(165, 124, 255, 0.45), rgba(230, 202, 160, 0.45));
+      border-radius: 1px;
+    }
+
+    input[type="range"].cosmos-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 11px;
+      height: 11px;
+      margin-top: -4.5px;
+      background: var(--accent-gold);
+      border: 1.5px solid #080614;
+      border-radius: 1px;
+      transform: rotate(45deg);
+      box-shadow: 0 0 10px var(--accent-gold-dim);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    input[type="range"].cosmos-slider:hover::-webkit-slider-thumb {
+      transform: rotate(45deg) scale(1.18);
+      box-shadow: 0 0 14px var(--accent-gold);
+    }
+
+    input[type="range"].cosmos-slider::-moz-range-track {
+      height: 2px;
+      background: linear-gradient(90deg, rgba(165, 124, 255, 0.45), rgba(230, 202, 160, 0.45));
+      border-radius: 1px;
+    }
+
+    input[type="range"].cosmos-slider::-moz-range-thumb {
+      width: 11px;
+      height: 11px;
+      background: var(--accent-gold);
+      border: 1.5px solid #080614;
+      border-radius: 1px;
+      transform: rotate(45deg);
+      box-shadow: 0 0 10px var(--accent-gold-dim);
+    }
+
+    /* パネル下部アクションボタン */
+    .dock-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+      padding-top: 4px;
+      border-top: 1px solid var(--accent-gold-faint);
+    }
+
+    .dock-action-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 10px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border-hairline);
+      border-radius: 3px;
+      color: var(--text-secondary);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .dock-action-btn:hover {
+      background: rgba(230, 202, 160, 0.1);
+      border-color: var(--accent-gold);
+      color: var(--accent-gold);
+    }
+
+    .dock-action-btn.primary-burst {
+      grid-column: span 2;
+      background: linear-gradient(90deg, rgba(145, 96, 255, 0.2), rgba(230, 202, 160, 0.16));
+      border-color: rgba(230, 202, 160, 0.42);
+      color: var(--accent-gold);
+      font-family: var(--font-display);
+      letter-spacing: 0.16em;
+    }
+
+    .dock-action-btn.primary-burst:hover {
+      background: linear-gradient(90deg, rgba(145, 96, 255, 0.34), rgba(230, 202, 160, 0.28));
+      box-shadow: 0 0 22px rgba(165, 124, 255, 0.28);
+    }
+
+    /* ==========================================================================
+       左下：テレメトリ＆操作ヒント
+       ========================================================================== */
+    .telemetry-bar {
+      position: absolute;
+      bottom: 24px;
+      left: 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+      animation: fadeSlideIn 0.9s var(--ease-out-expo) 0.4s both;
+    }
+
+    .telemetry-metrics {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      letter-spacing: 0.12em;
+      color: var(--text-secondary);
+    }
+
+    .metric-item strong {
+      color: var(--accent-gold);
+      font-weight: 500;
+      margin-left: 4px;
+    }
+
+    .metric-sep {
+      width: 1px;
+      height: 10px;
+      background: var(--border-hairline);
+    }
+
+    .hint-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      font-size: 10.5px;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+    }
+
+    .hint-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .hint-key {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      padding: 1px 5px;
+      border: 1px solid rgba(230, 202, 160, 0.22);
+      border-radius: 2px;
+      color: var(--text-secondary);
+      background: rgba(8, 6, 18, 0.55);
+    }
+
+    /* ==========================================================================
+       トースト通知（観賞モード案内・スナップショット保存完了など）
+       ========================================================================== */
+    .toast-banner {
+      position: fixed;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%) translateY(14px);
+      z-index: 50;
+      padding: 8px 18px;
+      background: rgba(10, 8, 22, 0.86);
+      border: 1px solid var(--accent-gold-dim);
+      border-radius: 3px;
+      color: var(--accent-gold);
+      font-family: var(--font-display);
+      font-size: 12px;
+      letter-spacing: 0.14em;
+      backdrop-filter: blur(12px);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.35s var(--ease-out-expo), transform 0.35s var(--ease-out-expo);
+      white-space: nowrap;
+    }
+
+    .toast-banner.visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* ==========================================================================
+       レスポンシブ調整
+       ========================================================================== */
+    @media (max-width: 720px) {
+      .brand-plate {
+        top: 20px;
+        left: 20px;
+      }
+      .top-actions {
+        top: 20px;
+        right: 20px;
+      }
+      .btn-label-hide-sm {
+        display: none;
+      }
+      .control-dock {
+        top: 68px;
+        right: 16px;
+        left: 16px;
+        width: auto;
+        max-height: calc(100vh - 156px);
+      }
+      .telemetry-bar {
+        left: 20px;
+        bottom: 18px;
+      }
+      .hint-strip {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- メイン宇宙シミュレーションCanvas -->
+  <canvas id="cosmos-canvas" aria-label="宇宙重力・超新星パーティクルキャンバス"></canvas>
+
+  <!-- 質感オーバーレイ（微細グレイン＆周辺ビネット） -->
+  <div class="grain-overlay" aria-hidden="true"></div>
+  <div class="vignette-overlay" aria-hidden="true"></div>
+  <div class="shutter-flash" id="shutter-flash" aria-hidden="true"></div>
+
+  <!-- 天文観測フレーム装飾 -->
+  <div class="observatory-frame" aria-hidden="true">
+    <span class="frame-corner tl"></span>
+    <span class="frame-corner tr"></span>
+    <span class="frame-corner bl"></span>
+    <span class="frame-corner br"></span>
+  </div>
+
+  <!-- UIクローム層（Hキーで完全非表示） -->
+  <div class="ui-chrome" id="ui-chrome">
+    <!-- 左上：ブランド・観測タイトル -->
+    <header class="brand-plate">
+      <div class="brand-eyebrow">
+        <span class="brand-dot"></span>
+        <span>OBSERVATORY STUDIO // NO.04</span>
+      </div>
+      <h1 class="brand-title">ULTRAVIOLET NOVA</h1>
+      <div class="brand-divider"></div>
+      <div class="brand-subtitle">
+        <span>宇宙重力＆アンビエントシンセ</span>
+        <span>·</span>
+        <span class="scene-readout" id="scene-readout">超新星誕生</span>
+      </div>
+    </header>
+
+    <!-- 右上：クイック操作バー -->
+    <nav class="top-actions" aria-label="クイック操作">
+      <button type="button" class="instrument-btn" id="btn-audio" title="宇宙アンビエント音響のON/OFF (M)">
+        <span class="audio-bars" id="audio-bars" aria-hidden="true">
+          <span class="audio-bar"></span>
+          <span class="audio-bar"></span>
+          <span class="audio-bar"></span>
+          <span class="audio-bar"></span>
+        </span>
+        <span id="audio-label">音響 OFF</span>
+      </button>
+
+      <button type="button" class="instrument-btn" id="btn-snapshot" title="現在の瞬間をPNG画像として保存 (S)">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+          <circle cx="12" cy="13" r="4"></circle>
+        </svg>
+        <span class="btn-label-hide-sm">スナップショット</span>
+      </button>
+
+      <button type="button" class="instrument-btn" id="btn-zen" title="すべてのUIを隠して観賞モードに切替 (H)">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"></path>
+          <circle cx="12" cy="12" r="3"></circle>
+        </svg>
+        <span class="btn-label-hide-sm">観賞</span>
+        <span class="kbd-tag">H</span>
+      </button>
+
+      <button type="button" class="instrument-btn is-active" id="btn-toggle-dock" title="コントロールパネルを開閉">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <line x1="4" y1="6" x2="20" y2="6"></line>
+          <line x1="4" y1="12" x2="20" y2="12"></line>
+          <line x1="4" y1="18" x2="20" y2="18"></line>
+          <circle cx="9" cy="6" r="2" fill="currentColor"></circle>
+          <circle cx="16" cy="12" r="2" fill="currentColor"></circle>
+          <circle cx="11" cy="18" r="2" fill="currentColor"></circle>
+        </svg>
+        <span class="btn-label-hide-sm" id="dock-toggle-label">計器</span>
+      </button>
+    </nav>
+
+    <!-- 右サイド：折り畳み式コントロールパネル -->
+    <aside class="control-dock" id="control-dock" aria-label="シミュレーション制御パネル">
+      <div class="dock-header">
+        <span class="dock-heading">重力場・音響制御</span>
+        <span class="dock-code">LIVE 60FPS</span>
+      </div>
+
+      <div class="dock-scroll">
+        <!-- プリセットシーン選択 -->
+        <section>
+          <div class="section-label">
+            <span>プリセットシーン</span>
+            <span class="en">PRESET SCENES</span>
+          </div>
+          <div class="scene-grid" id="scene-grid">
+            <button type="button" class="scene-btn is-active" data-scene="nova">
+              <span class="scene-name">超新星誕生</span>
+              <span class="scene-en">Ultraviolet Nova</span>
+            </button>
+            <button type="button" class="scene-btn" data-scene="binary">
+              <span class="scene-name">連星ダンス</span>
+              <span class="scene-en">Binary Orbit</span>
+            </button>
+            <button type="button" class="scene-btn" data-scene="horizon">
+              <span class="scene-name">重力レンズ</span>
+              <span class="scene-en">Event Horizon</span>
+            </button>
+            <button type="button" class="scene-btn" data-scene="nebula">
+              <span class="scene-name">静寂の星雲</span>
+              <span class="scene-en">Nebula Drift</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- カラーテーマ切替 -->
+        <section>
+          <div class="section-label">
+            <span>スペクトル色彩</span>
+            <span class="en">COLOR SPECTRUM</span>
+          </div>
+          <div class="theme-grid" id="theme-grid">
+            <button type="button" class="theme-btn is-active" data-theme="ultraviolet">
+              <span class="theme-swatch" style="background: linear-gradient(135deg, #6b38ff, #e6caa0);"></span>
+              <span>ウルトラバイオレット</span>
+            </button>
+            <button type="button" class="theme-btn" data-theme="solar">
+              <span class="theme-swatch" style="background: linear-gradient(135deg, #ff3e55, #ffd07b);"></span>
+              <span>ソーラーフレア</span>
+            </button>
+            <button type="button" class="theme-btn" data-theme="aurora">
+              <span class="theme-swatch" style="background: linear-gradient(135deg, #1de9b6, #65b5ff);"></span>
+              <span>アークティック</span>
+            </button>
+            <button type="button" class="theme-btn" data-theme="golddust">
+              <span class="theme-swatch" style="background: linear-gradient(135deg, #c68c46, #fff0cf);"></span>
+              <span>ゴールドダスト</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- リアルタイム物理パラメータ -->
+        <section>
+          <div class="section-label">
+            <span>物理パラメータ</span>
+            <span class="en">PARAMETERS</span>
+          </div>
+          <div class="param-list">
+            <div class="param-row">
+              <div class="param-header">
+                <label for="slider-particles">粒子数</label>
+                <span class="param-value" id="val-particles">2,000</span>
+              </div>
+              <input type="range" id="slider-particles" class="cosmos-slider" min="500" max="4000" step="100" value="2000">
+            </div>
+
+            <div class="param-row">
+              <div class="param-header">
+                <label for="slider-gravity">重力強度</label>
+                <span class="param-value" id="val-gravity">1.00 G</span>
+              </div>
+              <input type="range" id="slider-gravity" class="cosmos-slider" min="0.1" max="2.5" step="0.05" value="1.0">
+            </div>
+
+            <div class="param-row">
+              <div class="param-header">
+                <label for="slider-trail">残像の長さ</label>
+                <span class="param-value" id="val-trail">86%</span>
+              </div>
+              <input type="range" id="slider-trail" class="cosmos-slider" min="35" max="96" step="1" value="86">
+            </div>
+
+            <div class="param-row">
+              <div class="param-header">
+                <label for="slider-timescale">時間速度</label>
+                <span class="param-value" id="val-timescale">1.00x</span>
+              </div>
+              <input type="range" id="slider-timescale" class="cosmos-slider" min="0.15" max="2.2" step="0.05" value="1.0">
+            </div>
+          </div>
+        </section>
+
+        <!-- 補助アクション -->
+        <section class="dock-actions">
+          <button type="button" class="dock-action-btn primary-burst" id="btn-center-burst">
+            ✦ 中心で超新星爆発を発生
+          </button>
+          <button type="button" class="dock-action-btn" id="btn-pause">一時停止 (Space)</button>
+          <button type="button" class="dock-action-btn" id="btn-reset">星雲を再配置 (R)</button>
+        </section>
+      </div>
+    </aside>
+
+    <!-- 左下：テレメトリ＆操作ヒント -->
+    <footer class="telemetry-bar">
+      <div class="telemetry-metrics">
+        <span class="metric-item">FPS<strong id="metric-fps">60</strong></span>
+        <span class="metric-sep"></span>
+        <span class="metric-item">粒子<strong id="metric-particles">2,000</strong></span>
+        <span class="metric-sep"></span>
+        <span class="metric-item">状態<strong id="metric-field">安定軌道</strong></span>
+      </div>
+      <div class="hint-strip">
+        <span class="hint-chip"><span class="hint-key">ドラッグ</span> 重力井戸</span>
+        <span class="hint-chip"><span class="hint-key">右ドラッグ / Shift</span> 反重力</span>
+        <span class="hint-chip"><span class="hint-key">長押し解放</span> 超新星爆発</span>
+        <span class="hint-chip"><span class="hint-key">H</span> 観賞モード</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- 画面下部のトースト通知 -->
+  <div class="toast-banner" id="toast-banner" role="status" aria-live="polite"></div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      /* ========================================================================
+         1. カラーテーマ＆プリセットシーン定義
+         ======================================================================== */
+      const COLOR_THEMES = {
+        ultraviolet: {
+          name: 'ウルトラバイオレット',
+          bgHex: '#05040c',
+          bgRgb: [5, 4, 12],
+          uiAccent: '#a57cff',
+          uiSecondary: '#73e2ff',
+          uiGold: '#e6caa0',
+          uiGlow: 'rgba(165, 124, 255, 0.34)',
+          // 速度・励起度に応じた4段階グラデーション制御点（RGB）
+          stops: [
+            [62, 36, 138],    // 深紫（低速）
+            [148, 86, 255],   // ウルトラバイオレット（中速）
+            [236, 198, 146],  // シャンパンゴールド（高速）
+            [255, 250, 245]   // 白熱光（超新星励起）
+          ],
+          coreColor: 'rgba(218, 190, 255, 1)',
+          coreHalo: 'rgba(126, 72, 255, 0.42)',
+          repelColor: '#7be8ff',
+          ringColor: [236, 204, 152]
+        },
+        solar: {
+          name: 'ソーラーフレア',
+          bgHex: '#090307',
+          bgRgb: [9, 3, 7],
+          uiAccent: '#ff6b57',
+          uiSecondary: '#ffd37c',
+          uiGold: '#f2c78c',
+          uiGlow: 'rgba(255, 102, 74, 0.34)',
+          stops: [
+            [128, 22, 48],    // 深紅
+            [240, 82, 48],    // フレアオレンジ
+            [255, 198, 104],  // コロナゴールド
+            [255, 252, 236]   // 白金熱光
+          ],
+          coreColor: 'rgba(255, 232, 185, 1)',
+          coreHalo: 'rgba(255, 86, 48, 0.44)',
+          repelColor: '#ff96b4',
+          ringColor: [255, 206, 122]
+        },
+        aurora: {
+          name: 'アークティック・オーロラ',
+          bgHex: '#03080f',
+          bgRgb: [3, 8, 15],
+          uiAccent: '#3de8c2',
+          uiSecondary: '#73b8ff',
+          uiGold: '#cfe9f5',
+          uiGlow: 'rgba(61, 232, 194, 0.32)',
+          stops: [
+            [22, 64, 136],    // 深海紺
+            [36, 196, 184],   // オーロラエメラルド
+            [144, 238, 255],  // 氷蒼
+            [244, 254, 255]   // 銀白光
+          ],
+          coreColor: 'rgba(204, 252, 255, 1)',
+          coreHalo: 'rgba(42, 212, 192, 0.4)',
+          repelColor: '#a6c8ff',
+          ringColor: [152, 240, 255]
+        },
+        golddust: {
+          name: 'ゴールドダスト',
+          bgHex: '#080604',
+          bgRgb: [8, 6, 4],
+          uiAccent: '#e2b56b',
+          uiSecondary: '#f7dfba',
+          uiGold: '#f2d49b',
+          uiGlow: 'rgba(226, 181, 107, 0.34)',
+          stops: [
+            [98, 64, 34],     // ブロンズ陰影
+            [196, 142, 74],   // アンバーゴールド
+            [245, 214, 156],  // シャンパンダスト
+            [255, 252, 242]   // 象牙白光
+          ],
+          coreColor: 'rgba(255, 244, 214, 1)',
+          coreHalo: 'rgba(222, 166, 86, 0.4)',
+          repelColor: '#c9d7ff',
+          ringColor: [248, 220, 168]
+        }
+      };
+
+      const SCENE_PRESETS = {
+        nova: {
+          id: 'nova',
+          name: '超新星誕生',
+          en: 'Ultraviolet Nova',
+          defaultGravity: 1.0,
+          defaultTrail: 86,
+          baseNoteHz: 73.42, // D2
+          scale: [293.66, 329.63, 349.23, 440.0, 523.25, 587.33, 659.25, 880.0]
+        },
+        binary: {
+          id: 'binary',
+          name: '連星ダンス',
+          en: 'Binary Orbit',
+          defaultGravity: 1.2,
+          defaultTrail: 89,
+          baseNoteHz: 82.41, // E2
+          scale: [329.63, 392.0, 440.0, 493.88, 587.33, 659.25, 783.99, 987.77]
+        },
+        horizon: {
+          id: 'horizon',
+          name: '重力レンズ',
+          en: 'Event Horizon',
+          defaultGravity: 1.55,
+          defaultTrail: 91,
+          baseNoteHz: 65.41, // C2
+          scale: [261.63, 311.13, 392.0, 466.16, 523.25, 587.33, 783.99, 932.33]
+        },
+        nebula: {
+          id: 'nebula',
+          name: '静寂の星雲',
+          en: 'Nebula Drift',
+          defaultGravity: 0.35,
+          defaultTrail: 92,
+          baseNoteHz: 87.31, // F2
+          scale: [261.63, 293.66, 349.23, 440.0, 523.25, 659.25, 698.46, 880.0]
+        }
+      };
+
+      /* ========================================================================
+         2. 高速カラーLUT生成（毎フレームの文字列生成コストを削減）
+         ======================================================================== */
+      const LUT_SIZE = 128;
+      let colorLut = new Array(LUT_SIZE);
+
+      function buildColorLut(theme) {
+        const stops = theme.stops;
+        const segments = stops.length - 1;
+        for (let i = 0; i < LUT_SIZE; i++) {
+          const t = i / (LUT_SIZE - 1);
+          const scaled = t * segments;
+          const idx = Math.min(Math.floor(scaled), segments - 1);
+          const localT = scaled - idx;
+          const c0 = stops[idx];
+          const c1 = stops[idx + 1];
+          const r = Math.round(c0[0] + (c1[0] - c0[0]) * localT);
+          const g = Math.round(c0[1] + (c1[1] - c0[1]) * localT);
+          const b = Math.round(c0[2] + (c1[2] - c0[2]) * localT);
+          colorLut[i] = `rgb(${r},${g},${b})`;
+        }
+      }
+
+      /* ========================================================================
+         3. Web Audio API 宇宙アンビエントシンセサイザー
+         ======================================================================== */
+      class CosmicAmbientSynth {
+        constructor() {
+          this.ctx = null;
+          this.isEnabled = false;
+          this.masterGain = null;
+          this.masterFilter = null;
+          this.analyser = null;
+          this.analyserData = null;
+          this.reverbNode = null;
+          this.delayLeft = null;
+          this.delayRight = null;
+          this.droneNodes = [];
+          this.fieldOsc = null;
+          this.fieldGain = null;
+          this.fieldFilter = null;
+          this.arpTimerId = null;
+          this.currentScene = SCENE_PRESETS.nova;
+          this.arpStep = 0;
+        }
+
+        // 初回クリック時に安全にAudioContextと音響グラフを構築
+        init() {
+          if (this.ctx) return;
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+
+          this.ctx = new AudioCtx();
+          const now = this.ctx.currentTime;
+
+          // マスター出力とコンプレッサー
+          const compressor = this.ctx.createDynamicsCompressor();
+          compressor.threshold.setValueAtTime(-16, now);
+          compressor.knee.setValueAtTime(18, now);
+          compressor.ratio.setValueAtTime(4, now);
+          compressor.attack.setValueAtTime(0.015, now);
+          compressor.release.setValueAtTime(0.22, now);
+
+          this.masterGain = this.ctx.createGain();
+          this.masterGain.gain.setValueAtTime(0.0001, now);
+
+          this.masterFilter = this.ctx.createBiquadFilter();
+          this.masterFilter.type = 'lowpass';
+          this.masterFilter.frequency.setValueAtTime(1900, now);
+          this.masterFilter.Q.setValueAtTime(1.1, now);
+
+          // ビジュアライザー用アナライザー
+          this.analyser = this.ctx.createAnalyser();
+          this.analyser.fftSize = 64;
+          this.analyser.smoothingTimeConstant = 0.78;
+          this.analyserData = new Uint8Array(this.analyser.frequencyBinCount);
+
+          // 大空間コンボリューションリバーブ（手続き生成インパルス応答）
+          this.reverbNode = this.ctx.createConvolver();
+          this.reverbNode.buffer = this.createSpaceImpulseResponse(4.2, 2.7);
+          const reverbWet = this.ctx.createGain();
+          reverbWet.gain.setValueAtTime(0.55, now);
+
+          // 幻想的ステレオ・ディレイ
+          this.delayLeft = this.ctx.createDelay(1.5);
+          this.delayRight = this.ctx.createDelay(1.5);
+          this.delayLeft.delayTime.setValueAtTime(0.38, now);
+          this.delayRight.delayTime.setValueAtTime(0.53, now);
+
+          const feedbackL = this.ctx.createGain();
+          const feedbackR = this.ctx.createGain();
+          feedbackL.gain.setValueAtTime(0.42, now);
+          feedbackR.gain.setValueAtTime(0.4, now);
+
+          const delayTone = this.ctx.createBiquadFilter();
+          delayTone.type = 'lowpass';
+          delayTone.frequency.setValueAtTime(2400, now);
+
+          const delayWet = this.ctx.createGain();
+          delayWet.gain.setValueAtTime(0.34, now);
+
+          // 配線
+          this.masterFilter.connect(this.masterGain);
+          this.masterFilter.connect(this.reverbNode);
+          this.reverbNode.connect(reverbWet);
+          reverbWet.connect(this.masterGain);
+
+          this.masterFilter.connect(delayTone);
+          delayTone.connect(this.delayLeft);
+          this.delayLeft.connect(feedbackL);
+          feedbackL.connect(this.delayRight);
+          this.delayRight.connect(feedbackR);
+          feedbackR.connect(this.delayLeft);
+          this.delayLeft.connect(delayWet);
+          this.delayRight.connect(delayWet);
+          delayWet.connect(this.reverbNode);
+          delayWet.connect(this.masterGain);
+
+          this.masterGain.connect(compressor);
+          compressor.connect(this.analyser);
+          this.analyser.connect(this.ctx.destination);
+
+          // 深い宇宙ドローンベースを構築
+          this.setupDrone();
+
+          // 重力井戸インタラクション用の連続共鳴シンセ
+          this.setupFieldResonator();
+        }
+
+        // ステレオ・インパルス応答をメモリ上で生成
+        createSpaceImpulseResponse(durationSec, decayPower) {
+          const sampleRate = this.ctx.sampleRate;
+          const length = Math.floor(sampleRate * durationSec);
+          const impulse = this.ctx.createBuffer(2, length, sampleRate);
+          for (let ch = 0; ch < 2; ch++) {
+            const data = impulse.getChannelData(ch);
+            for (let i = 0; i < length; i++) {
+              const progress = i / length;
+              const env = Math.pow(1 - progress, decayPower);
+              // 緩やかな立上がりで滑らかな空間残響に
+              const fadeIn = Math.min(1, i / (sampleRate * 0.04));
+              data[i] = (Math.random() * 2 - 1) * env * fadeIn * 0.65;
+            }
+          }
+          return impulse;
+        }
+
+        setupDrone() {
+          const now = this.ctx.currentTime;
+          const baseHz = this.currentScene.baseNoteHz;
+          const droneGain = this.ctx.createGain();
+          droneGain.gain.setValueAtTime(0.22, now);
+
+          const droneFilter = this.ctx.createBiquadFilter();
+          droneFilter.type = 'lowpass';
+          droneFilter.frequency.setValueAtTime(340, now);
+          droneFilter.Q.setValueAtTime(1.8, now);
+
+          // 呼吸するゆっくりしたLFO
+          const lfo = this.ctx.createOscillator();
+          const lfoGain = this.ctx.createGain();
+          lfo.type = 'sine';
+          lfo.frequency.setValueAtTime(0.085, now);
+          lfoGain.gain.setValueAtTime(140, now);
+          lfo.connect(lfoGain);
+          lfoGain.connect(droneFilter.frequency);
+          lfo.start(now);
+
+          const configs = [
+            { type: 'sine', ratio: 1.0, detune: -4, level: 0.55 },
+            { type: 'triangle', ratio: 1.0, detune: 5, level: 0.25 },
+            { type: 'sine', ratio: 1.5, detune: 2, level: 0.2 },   // 完全五度
+            { type: 'sine', ratio: 2.0, detune: -6, level: 0.14 }  // オクターブ上
+          ];
+
+          configs.forEach((cfg) => {
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = cfg.type;
+            osc.frequency.setValueAtTime(baseHz * cfg.ratio, now);
+            osc.detune.setValueAtTime(cfg.detune, now);
+            g.gain.setValueAtTime(cfg.level, now);
+            osc.connect(g);
+            g.connect(droneFilter);
+            osc.start(now);
+            this.droneNodes.push({ osc, ratio: cfg.ratio });
+          });
+
+          droneFilter.connect(droneGain);
+          droneGain.connect(this.masterFilter);
+        }
+
+        setupFieldResonator() {
+          const now = this.ctx.currentTime;
+          this.fieldOsc = this.ctx.createOscillator();
+          this.fieldOsc.type = 'triangle';
+          this.fieldOsc.frequency.setValueAtTime(180, now);
+
+          this.fieldFilter = this.ctx.createBiquadFilter();
+          this.fieldFilter.type = 'bandpass';
+          this.fieldFilter.frequency.setValueAtTime(520, now);
+          this.fieldFilter.Q.setValueAtTime(3.2, now);
+
+          this.fieldGain = this.ctx.createGain();
+          this.fieldGain.gain.setValueAtTime(0.0001, now);
+
+          this.fieldOsc.connect(this.fieldFilter);
+          this.fieldFilter.connect(this.fieldGain);
+          this.fieldGain.connect(this.masterFilter);
+          this.fieldOsc.start(now);
+        }
+
+        async toggle() {
+          this.init();
+          if (!this.ctx) return false;
+
+          if (this.ctx.state === 'suspended') {
+            await this.ctx.resume();
+          }
+
+          const now = this.ctx.currentTime;
+          this.isEnabled = !this.isEnabled;
+
+          if (this.isEnabled) {
+            this.masterGain.gain.cancelScheduledValues(now);
+            this.masterGain.gain.setTargetAtTime(0.46, now, 0.35);
+            this.startArpeggioLoop();
+          } else {
+            this.masterGain.gain.cancelScheduledValues(now);
+            this.masterGain.gain.setTargetAtTime(0.0001, now, 0.25);
+            this.stopArpeggioLoop();
+          }
+          return this.isEnabled;
+        }
+
+        setScene(scenePreset) {
+          this.currentScene = scenePreset;
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          const baseHz = scenePreset.baseNoteHz;
+          this.droneNodes.forEach((node) => {
+            node.osc.frequency.setTargetAtTime(baseHz * node.ratio, now, 1.1);
+          });
+        }
+
+        // 幻想的ペンタトニック・アルペジオの自動演奏ループ
+        startArpeggioLoop() {
+          this.stopArpeggioLoop();
+          const scheduleNext = () => {
+            if (!this.isEnabled || !this.ctx) return;
+            this.triggerArpNote();
+            // 有機的な呼吸感のある間隔（0.55s〜1.45s）
+            const nextMs = 550 + Math.random() * 900;
+            this.arpTimerId = window.setTimeout(scheduleNext, nextMs);
+          };
+          this.arpTimerId = window.setTimeout(scheduleNext, 260);
+        }
+
+        stopArpeggioLoop() {
+          if (this.arpTimerId !== null) {
+            clearTimeout(this.arpTimerId);
+            this.arpTimerId = null;
+          }
+        }
+
+        triggerArpNote(customFreq = null, customGain = null) {
+          if (!this.ctx || !this.isEnabled) return;
+          const now = this.ctx.currentTime;
+          const scale = this.currentScene.scale;
+
+          let freq = customFreq;
+          if (!freq) {
+            const pattern = [0, 2, 4, 3, 5, 7, 4, 6];
+            const index = (pattern[this.arpStep % pattern.length] + (Math.random() < 0.25 ? 1 : 0)) % scale.length;
+            this.arpStep++;
+            freq = scale[index];
+          }
+
+          // 柔らかいFMベル風シンセボイス
+          const carrier = this.ctx.createOscillator();
+          const modulator = this.ctx.createOscillator();
+          const modGain = this.ctx.createGain();
+          const envGain = this.ctx.createGain();
+
+          carrier.type = 'sine';
+          modulator.type = 'sine';
+          carrier.frequency.setValueAtTime(freq, now);
+          modulator.frequency.setValueAtTime(freq * 2.0, now);
+          modGain.gain.setValueAtTime(freq * 0.28, now);
+          modGain.gain.exponentialRampToValueAtTime(0.5, now + 1.4);
+
+          const peak = customGain !== null ? customGain : (0.045 + Math.random() * 0.03);
+          envGain.gain.setValueAtTime(0.0001, now);
+          envGain.gain.linearRampToValueAtTime(peak, now + 0.06);
+          envGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.6);
+
+          modulator.connect(modGain);
+          modGain.connect(carrier.frequency);
+          carrier.connect(envGain);
+          envGain.connect(this.masterFilter);
+
+          carrier.start(now);
+          modulator.start(now);
+          carrier.stop(now + 2.75);
+          modulator.stop(now + 2.75);
+        }
+
+        // ドラッグ中の重力井戸に応じて音程・フィルターをリアルタイム変調
+        updateInteraction(isActive, normY, charge, isRepel) {
+          if (!this.ctx || !this.isEnabled) return;
+          const now = this.ctx.currentTime;
+
+          if (isActive) {
+            const cutoff = 900 + (1 - normY) * 2900 + charge * 1800;
+            this.masterFilter.frequency.setTargetAtTime(Math.min(6400, cutoff), now, 0.08);
+            this.masterFilter.Q.setTargetAtTime(1.5 + charge * 3.5, now, 0.1);
+
+            const basePitch = isRepel ? 280 : 120;
+            const targetPitch = basePitch + (1 - normY) * 240 + charge * 190;
+            this.fieldOsc.frequency.setTargetAtTime(targetPitch, now, 0.07);
+            this.fieldFilter.frequency.setTargetAtTime(targetPitch * 2.4, now, 0.08);
+            this.fieldGain.gain.setTargetAtTime(0.07 + charge * 0.09, now, 0.08);
+          } else {
+            this.masterFilter.frequency.setTargetAtTime(1850, now, 0.4);
+            this.masterFilter.Q.setTargetAtTime(1.1, now, 0.35);
+            this.fieldGain.gain.setTargetAtTime(0.0001, now, 0.2);
+          }
+        }
+
+        // 超新星爆発時のディープインパクト＆スパークル和音カスケード
+        triggerSupernova(intensity) {
+          if (!this.ctx || !this.isEnabled) return;
+          const now = this.ctx.currentTime;
+          const power = Math.max(0.25, Math.min(1.0, intensity));
+
+          // 1. ディープ・サブベース衝撃波
+          const subOsc = this.ctx.createOscillator();
+          const subGain = this.ctx.createGain();
+          subOsc.type = 'sine';
+          subOsc.frequency.setValueAtTime(135 + power * 70, now);
+          subOsc.frequency.exponentialRampToValueAtTime(34, now + 0.9 + power * 0.5);
+
+          subGain.gain.setValueAtTime(0.0001, now);
+          subGain.gain.linearRampToValueAtTime(0.28 * power, now + 0.025);
+          subGain.gain.exponentialRampToValueAtTime(0.0001, now + 1.4 + power * 0.6);
+
+          subOsc.connect(subGain);
+          subGain.connect(this.masterGain);
+          subOsc.start(now);
+          subOsc.stop(now + 2.2);
+
+          // 2. マスターフィルターを一瞬大きく開く
+          this.masterFilter.frequency.cancelScheduledValues(now);
+          this.masterFilter.frequency.setValueAtTime(5200 * power + 1400, now);
+          this.masterFilter.frequency.exponentialRampToValueAtTime(1850, now + 1.8);
+
+          // 3. 高域ペンタトニック・スパークルカスケード
+          const scale = this.currentScene.scale;
+          const noteCount = 3 + Math.round(power * 4);
+          for (let i = 0; i < noteCount; i++) {
+            const delayMs = i * 55;
+            const noteIdx = (scale.length - 1 - (i % 5) + Math.floor(Math.random() * 2)) % scale.length;
+            const freq = scale[noteIdx] * (i >= 3 ? 2.0 : 1.0);
+            window.setTimeout(() => {
+              this.triggerArpNote(freq, 0.055 * power);
+            }, delayMs);
+          }
+        }
+
+        // 右上ミニバー用の音量レベル配列を取得
+        getMeterLevels(barCount = 4) {
+          if (!this.analyser || !this.isEnabled) {
+            return new Array(barCount).fill(0.15);
+          }
+          this.analyser.getByteFrequencyData(this.analyserData);
+          const levels = [];
+          const stride = Math.max(1, Math.floor(this.analyserData.length / barCount));
+          for (let i = 0; i < barCount; i++) {
+            const val = this.analyserData[i * stride] / 255;
+            levels.push(Math.max(0.18, Math.min(1, val * 1.45)));
+          }
+          return levels;
+        }
+      }
+
+      /* ========================================================================
+         4. リアルタイム重力場＆超新星パーティクルエンジン
+         ======================================================================== */
+      const MAX_PARTICLES = 4000;
+
+      const canvas = document.getElementById('cosmos-canvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+
+      // 遠景の恒星群をキャッシュするオフスクリーンキャンバス
+      const starfieldCanvas = document.createElement('canvas');
+      const starfieldCtx = starfieldCanvas.getContext('2d');
+
+      const synth = new CosmicAmbientSynth();
+
+      // アプリケーション全体状態
+      const state = {
+        width: window.innerWidth,
+        height: window.innerHeight,
+        dpr: Math.min(window.devicePixelRatio || 1, 2),
+        sceneId: 'nova',
+        themeId: 'ultraviolet',
+        particleCount: 2000,
+        gravityStrength: 1.0,
+        trailPercent: 86,
+        timeScale: 1.0,
+        isPaused: false,
+        isZenMode: false,
+        isDockOpen: true,
+        elapsedTime: 0
+      };
+
+      // TypedArray（Structure of Arrays）で最大4,000粒子をゼロGC管理
+      const posX = new Float32Array(MAX_PARTICLES);
+      const posY = new Float32Array(MAX_PARTICLES);
+      const prevX = new Float32Array(MAX_PARTICLES);
+      const prevY = new Float32Array(MAX_PARTICLES);
+      const velX = new Float32Array(MAX_PARTICLES);
+      const velY = new Float32Array(MAX_PARTICLES);
+      const particleMass = new Float32Array(MAX_PARTICLES);
+      const particleSize = new Float32Array(MAX_PARTICLES);
+      const particleEnergy = new Float32Array(MAX_PARTICLES);
+      const colorBias = new Float32Array(MAX_PARTICLES);
+
+      // 超新星衝撃波リング配列
+      const shockwaves = [];
+
+      // ポインター操作＆重力井戸状態
+      const pointer = {
+        x: state.width * 0.5,
+        y: state.height * 0.5,
+        isDown: false,
+        isRepel: false,
+        isInside: false,
+        downStartTime: 0,
+        charge: 0,
+        shiftHeld: false
+      };
+
+      // FPS計測
+      let fpsFrames = 0;
+      let fpsLastSample = performance.now();
+      let currentFps = 60;
+      let lastFrameTime = performance.now();
+
+      /* ------------------------------------------------------------------------
+         背景の遠景恒星＆星雲キャッシュ生成
+         ------------------------------------------------------------------------ */
+      function buildStarfieldBackground() {
+        const w = state.width;
+        const h = state.height;
+        starfieldCanvas.width = w;
+        starfieldCanvas.height = h;
+        const theme = COLOR_THEMES[state.themeId];
+
+        starfieldCtx.fillStyle = theme.bgHex;
+        starfieldCtx.fillRect(0, 0, w, h);
+
+        // 微弱な背景星雲グラデーション（奥行き演出）
+        const nebulaA = starfieldCtx.createRadialGradient(
+          w * 0.28, h * 0.32, 0,
+          w * 0.28, h * 0.32, Math.max(w, h) * 0.58
+        );
+        const s0 = theme.stops[0];
+        const s1 = theme.stops[1];
+        nebulaA.addColorStop(0, `rgba(${s0[0]}, ${s0[1]}, ${s0[2]}, 0.14)`);
+        nebulaA.addColorStop(0.55, `rgba(${s1[0]}, ${s1[1]}, ${s1[2]}, 0.04)`);
+        nebulaA.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        starfieldCtx.fillStyle = nebulaA;
+        starfieldCtx.fillRect(0, 0, w, h);
+
+        const nebulaB = starfieldCtx.createRadialGradient(
+          w * 0.74, h * 0.68, 0,
+          w * 0.74, h * 0.68, Math.max(w, h) * 0.52
+        );
+        const s2 = theme.stops[2];
+        nebulaB.addColorStop(0, `rgba(${s2[0]}, ${s2[1]}, ${s2[2]}, 0.08)`);
+        nebulaB.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        starfieldCtx.fillStyle = nebulaB;
+        starfieldCtx.fillRect(0, 0, w, h);
+
+        // 遠景の微細恒星群
+        const starCount = Math.floor((w * h) / 6200);
+        for (let i = 0; i < starCount; i++) {
+          const sx = Math.random() * w;
+          const sy = Math.random() * h;
+          const radius = Math.random() < 0.86 ? (0.4 + Math.random() * 0.7) : (1.1 + Math.random() * 0.8);
+          const alpha = 0.12 + Math.random() * 0.45;
+          starfieldCtx.fillStyle = Math.random() < 0.22
+            ? `rgba(235, 210, 170, ${alpha})`
+            : `rgba(220, 226, 255, ${alpha})`;
+          starfieldCtx.beginPath();
+          starfieldCtx.arc(sx, sy, radius, 0, Math.PI * 2);
+          starfieldCtx.fill();
+        }
+      }
+
+      /* ------------------------------------------------------------------------
+         粒子の初期化（現在のシーン構造に合わせた美しい初期軌道）
+         ------------------------------------------------------------------------ */
+      function initSingleParticle(i, mode = state.sceneId) {
+        const cx = state.width * 0.5;
+        const cy = state.height * 0.5;
+        const minDim = Math.min(state.width, state.height);
+
+        particleMass[i] = 0.7 + Math.random() * 0.9;
+        particleSize[i] = Math.random() < 0.88 ? (0.8 + Math.random() * 1.1) : (1.9 + Math.random() * 0.9);
+        particleEnergy[i] = 0.15 + Math.random() * 0.25;
+        colorBias[i] = (Math.random() - 0.5) * 0.22;
+
+        if (mode === 'nova') {
+          // 螺旋腕を持つ円盤軌道
+          const arm = i % 3;
+          const dist = Math.pow(Math.random(), 0.62) * (minDim * 0.44) + 26;
+          const angle = (arm * ((Math.PI * 2) / 3)) + dist * 0.0085 + (Math.random() - 0.5) * 0.85;
+          const px = cx + Math.cos(angle) * dist;
+          const py = cy + Math.sin(angle) * dist;
+          const speed = Math.sqrt(Math.max(12, (2800 * state.gravityStrength) / (dist + 28))) * (0.85 + Math.random() * 0.26);
+
+          posX[i] = prevX[i] = px;
+          posY[i] = prevY[i] = py;
+          velX[i] = -Math.sin(angle) * speed;
+          velY[i] = Math.cos(angle) * speed;
+        } else if (mode === 'binary') {
+          // 連星を取り巻く双極オービット
+          const sep = minDim * 0.16;
+          const side = (i % 2 === 0) ? -1 : 1;
+          const anchorX = cx + side * sep;
+          const anchorY = cy;
+          const dist = 28 + Math.pow(Math.random(), 0.75) * (minDim * 0.3);
+          const angle = Math.random() * Math.PI * 2;
+          const speed = Math.sqrt(Math.max(10, (1900 * state.gravityStrength) / (dist + 30))) * (0.8 + Math.random() * 0.35);
+
+          posX[i] = prevX[i] = anchorX + Math.cos(angle) * dist;
+          posY[i] = prevY[i] = anchorY + Math.sin(angle) * dist;
+          velX[i] = -Math.sin(angle) * speed;
+          velY[i] = Math.cos(angle) * speed;
+        } else if (mode === 'horizon') {
+          // ブラックホール降着円盤（光子球の外側に集中）
+          const dist = 68 + Math.pow(Math.random(), 0.78) * (minDim * 0.42);
+          const angle = Math.random() * Math.PI * 2;
+          const speed = Math.sqrt(Math.max(20, (4600 * state.gravityStrength) / (dist + 18))) * (0.94 + Math.random() * 0.16);
+
+          posX[i] = prevX[i] = cx + Math.cos(angle) * dist;
+          posY[i] = prevY[i] = cy + Math.sin(angle) * dist;
+          velX[i] = -Math.sin(angle) * speed;
+          velY[i] = Math.cos(angle) * speed;
+        } else {
+          // 静寂の星雲：画面全体に優雅に漂うフィラメント配置
+          const px = Math.random() * state.width;
+          const py = Math.random() * state.height;
+          const angle = Math.random() * Math.PI * 2;
+          const speed = 0.25 + Math.random() * 0.75;
+
+          posX[i] = prevX[i] = px;
+          posY[i] = prevY[i] = py;
+          velX[i] = Math.cos(angle) * speed;
+          velY[i] = Math.sin(angle) * speed;
+        }
+      }
+
+      function resetAllParticles() {
+        for (let i = 0; i < MAX_PARTICLES; i++) {
+          initSingleParticle(i, state.sceneId);
+        }
+        // 背景をクリアして綺麗に立ち上げ
+        ctx.drawImage(starfieldCanvas, 0, 0);
+      }
+
+      /* ------------------------------------------------------------------------
+         超新星爆発（Supernova Burst）の発生
+         ------------------------------------------------------------------------ */
+      function triggerSupernovaBurst(originX, originY, chargeLevel) {
+        const power = Math.max(0.28, Math.min(1.0, chargeLevel));
+        const blastRadius = Math.min(state.width, state.height) * (0.34 + power * 0.44);
+        const blastForce = 8.5 + power * 21.0;
+
+        for (let i = 0; i < state.particleCount; i++) {
+          const dx = posX[i] - originX;
+          const dy = posY[i] - originY;
+          const distSq = dx * dx + dy * dy + 16;
+          const dist = Math.sqrt(distSq);
+
+          if (dist < blastRadius) {
+            const falloff = 1 - dist / blastRadius;
+            const impulse = falloff * falloff * blastForce / particleMass[i];
+            const nx = dx / dist;
+            const ny = dy / dist;
+            // 放射爆発＋わずかな回転シアで立体的な螺旋爆発に
+            velX[i] += nx * impulse - ny * impulse * 0.16;
+            velY[i] += ny * impulse + nx * impulse * 0.16;
+            particleEnergy[i] = Math.min(1.0, particleEnergy[i] + falloff * (0.75 + power * 0.55));
+          }
+        }
+
+        // 多層の衝撃波リングを追加
+        const theme = COLOR_THEMES[state.themeId];
+        shockwaves.push({
+          x: originX,
+          y: originY,
+          radius: 8,
+          maxRadius: blastRadius * 1.05,
+          speed: 7.5 + power * 11.5,
+          alpha: 0.92,
+          lineWidth: 2.2 + power * 2.8,
+          color: theme.ringColor,
+          isSecondary: false
+        });
+        shockwaves.push({
+          x: originX,
+          y: originY,
+          radius: 2,
+          maxRadius: blastRadius * 0.72,
+          speed: 5.0 + power * 7.2,
+          alpha: 0.65,
+          lineWidth: 1.2 + power * 1.4,
+          color: [255, 248, 236],
+          isSecondary: true
+        });
+
+        synth.triggerSupernova(power);
+      }
+
+      /* ------------------------------------------------------------------------
+         リサイズ処理
+         ------------------------------------------------------------------------ */
+      function resizeCanvas() {
+        state.width = window.innerWidth;
+        state.height = window.innerHeight;
+        state.dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        canvas.width = Math.floor(state.width * state.dpr);
+        canvas.height = Math.floor(state.height * state.dpr);
+        ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+
+        buildStarfieldBackground();
+        ctx.drawImage(starfieldCanvas, 0, 0);
+      }
+
+      /* ------------------------------------------------------------------------
+         1フレームの物理計算と描画
+         ------------------------------------------------------------------------ */
+      function stepAndRender(nowMs) {
+        requestAnimationFrame(stepAndRender);
+
+        // デルタタイム（タブ非アクティブ復帰時の暴走を防止）
+        const rawDt = Math.min(0.05, Math.max(0.004, (nowMs - lastFrameTime) / 1000));
+        lastFrameTime = nowMs;
+
+        // FPS更新（約0.4秒間隔）
+        fpsFrames++;
+        if (nowMs - fpsLastSample >= 400) {
+          currentFps = Math.round((fpsFrames * 1000) / (nowMs - fpsLastSample));
+          metricFpsEl.textContent = String(currentFps);
+          fpsFrames = 0;
+          fpsLastSample = nowMs;
+        }
+
+        // 右上ミニ音響メーターのアニメーション
+        updateAudioMeterBars();
+
+        if (state.isPaused) {
+          return;
+        }
+
+        const dt = rawDt * 60 * state.timeScale;
+        state.elapsedTime += rawDt * state.timeScale;
+
+        const w = state.width;
+        const h = state.height;
+        const cx = w * 0.5;
+        const cy = h * 0.5;
+        const theme = COLOR_THEMES[state.themeId];
+        const bgRgb = theme.bgRgb;
+
+        // 1. 滑らかな残像フェード（trailPercentが高いほど残像が長く残る）
+        const fadeAlpha = Math.max(0.035, Math.min(0.42, (100 - state.trailPercent) * 0.0068));
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = `rgba(${bgRgb[0]}, ${bgRgb[1]}, ${bgRgb[2]}, ${fadeAlpha})`;
+        ctx.fillRect(0, 0, w, h);
+
+        // ごく薄く遠景星野を再ブレンドして背景の深みを維持
+        ctx.globalAlpha = fadeAlpha * 0.34;
+        ctx.drawImage(starfieldCanvas, 0, 0);
+        ctx.globalAlpha = 1.0;
+
+        // 2. 重力井戸チャージの更新
+        if (pointer.isDown) {
+          const heldSec = (nowMs - pointer.downStartTime) / 1000;
+          pointer.charge = Math.min(1.0, heldSec / 1.35);
+          synth.updateInteraction(true, pointer.y / Math.max(1, h), pointer.charge, pointer.isRepel);
+        } else {
+          pointer.charge *= 0.85;
+          synth.updateInteraction(false, 0.5, 0, false);
+        }
+
+        // 3. シーンごとの重力コア位置を算出
+        const pulse = 1 + Math.sin(state.elapsedTime * 2.1) * 0.14 + Math.sin(state.elapsedTime * 4.7) * 0.05;
+        let binX1 = cx;
+        let binY1 = cy;
+        let binX2 = cx;
+        let binY2 = cy;
+        const binaryRadius = Math.min(w, h) * 0.155;
+
+        if (state.sceneId === 'binary') {
+          const orbitAngle = state.elapsedTime * 0.82;
+          binX1 = cx + Math.cos(orbitAngle) * binaryRadius;
+          binY1 = cy + Math.sin(orbitAngle) * binaryRadius;
+          binX2 = cx - Math.cos(orbitAngle) * binaryRadius;
+          binY2 = cy - Math.sin(orbitAngle) * binaryRadius;
+        }
+
+        // 4. 粒子物理ステップ＆バッチ描画
+        const count = state.particleCount;
+        const gBase = state.gravityStrength;
+        const pointerActive = pointer.isDown;
+        const pointerSign = pointer.isRepel ? -1.0 : 1.0;
+        const pointerStrength = (2200 + pointer.charge * 3400) * Math.max(0.45, gBase);
+        const damping = state.sceneId === 'nebula' ? 0.992 : 0.9965;
+        const maxSpeed = 19.5;
+        const maxSpeedSq = maxSpeed * maxSpeed;
+        const horizonRadius = Math.min(w, h) * 0.068;
+        const horizonRadiusSq = horizonRadius * horizonRadius;
+
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+
+        for (let i = 0; i < count; i++) {
+          let x = posX[i];
+          let y = posY[i];
+          let vx = velX[i];
+          let vy = velY[i];
+          const invMass = 1 / particleMass[i];
+
+          prevX[i] = x;
+          prevY[i] = y;
+
+          let ax = 0;
+          let ay = 0;
+
+          // シーン固有の重力場・流場
+          if (state.sceneId === 'nova') {
+            const dx = cx - x;
+            const dy = cy - y;
+            const distSq = dx * dx + dy * dy + 620;
+            const invDist = 1 / Math.sqrt(distSq);
+            const force = (1350 * gBase * pulse) / distSq;
+            ax += dx * invDist * force;
+            ay += dy * invDist * force;
+            // 緩やかな公転アシスト（中心崩壊を防止）
+            ax += -dy * invDist * 0.012 * gBase;
+            ay += dx * invDist * 0.012 * gBase;
+          } else if (state.sceneId === 'binary') {
+            const dx1 = binX1 - x;
+            const dy1 = binY1 - y;
+            const dSq1 = dx1 * dx1 + dy1 * dy1 + 520;
+            const inv1 = 1 / Math.sqrt(dSq1);
+            const f1 = (980 * gBase) / dSq1;
+            ax += dx1 * inv1 * f1;
+            ay += dy1 * inv1 * f1;
+
+            const dx2 = binX2 - x;
+            const dy2 = binY2 - y;
+            const dSq2 = dx2 * dx2 + dy2 * dy2 + 520;
+            const inv2 = 1 / Math.sqrt(dSq2);
+            const f2 = (980 * gBase) / dSq2;
+            ax += dx2 * inv2 * f2;
+            ay += dy2 * inv2 * f2;
+          } else if (state.sceneId === 'horizon') {
+            const dx = cx - x;
+            const dy = cy - y;
+            const distSq = dx * dx + dy * dy + 280;
+            const invDist = 1 / Math.sqrt(distSq);
+            const force = (2300 * gBase) / distSq;
+            ax += dx * invDist * force;
+            ay += dy * invDist * force;
+            // 光子球周辺の強い接線フレーム・ドラッギング
+            const swirl = (38 * gBase) / (Math.sqrt(distSq) + 45);
+            ax += -dy * invDist * swirl;
+            ay += dx * invDist * swirl;
+
+            // 事象の地平線の内側に吸い込まれた粒子は外縁から再供給
+            if (dx * dx + dy * dy < horizonRadiusSq * 0.72) {
+              const angle = Math.random() * Math.PI * 2;
+              const spawnR = Math.min(w, h) * (0.36 + Math.random() * 0.22);
+              x = cx + Math.cos(angle) * spawnR;
+              y = cy + Math.sin(angle) * spawnR;
+              prevX[i] = x;
+              prevY[i] = y;
+              const orbSpeed = Math.sqrt(Math.max(12, (3200 * gBase) / spawnR));
+              vx = -Math.sin(angle) * orbSpeed;
+              vy = Math.cos(angle) * orbSpeed;
+              particleEnergy[i] = 0.85;
+            }
+          } else {
+            // 静寂の星雲：多層カール風スワール流場＋極微弱な中央回帰
+            const nx = (x - cx) * 0.0042;
+            const ny = (y - cy) * 0.0042;
+            const t = state.elapsedTime * 0.24;
+            const angle = Math.sin(nx * 1.9 + t) * Math.cos(ny * 1.7 - t * 0.8) * Math.PI * 2.2
+                        + Math.cos((nx - ny) * 1.3 + t * 0.6) * 1.4;
+            ax += Math.cos(angle) * 0.068 * Math.max(0.4, gBase + 0.4);
+            ay += Math.sin(angle) * 0.068 * Math.max(0.4, gBase + 0.4);
+            ax += (cx - x) * 0.00008 * gBase;
+            ay += (cy - y) * 0.00008 * gBase;
+          }
+
+          // ポインター重力井戸（引力／反重力）
+          if (pointerActive) {
+            const pdx = pointer.x - x;
+            const pdy = pointer.y - y;
+            const pDistSq = pdx * pdx + pdy * pdy + 420;
+            const pInvDist = 1 / Math.sqrt(pDistSq);
+            const pForce = (pointerStrength / pDistSq) * pointerSign;
+            ax += pdx * pInvDist * pForce;
+            ay += pdy * pInvDist * pForce;
+
+            // 引力時は渦を巻くスピンをわずかに付与
+            if (!pointer.isRepel && pDistSq < 65000) {
+              const vortex = (16 / (Math.sqrt(pDistSq) + 32)) * (0.4 + pointer.charge);
+              ax += -pdy * pInvDist * vortex;
+              ay += pdx * pInvDist * vortex;
+              particleEnergy[i] = Math.min(1.0, particleEnergy[i] + 0.015 * dt);
+            }
+          }
+
+          vx = (vx + ax * invMass * dt) * Math.pow(damping, dt);
+          vy = (vy + ay * invMass * dt) * Math.pow(damping, dt);
+
+          // 速度上限クランプ（物理破綻防止）
+          const speedSq = vx * vx + vy * vy;
+          if (speedSq > maxSpeedSq) {
+            const scale = maxSpeed / Math.sqrt(speedSq);
+            vx *= scale;
+            vy *= scale;
+          }
+
+          x += vx * dt;
+          y += vy * dt;
+
+          // 画面外に大きく逸脱した場合のソフトラップ処理
+          const margin = 90;
+          if (x < -margin) { x = w + margin * 0.5; prevX[i] = x; }
+          else if (x > w + margin) { x = -margin * 0.5; prevX[i] = x; }
+          if (y < -margin) { y = h + margin * 0.5; prevY[i] = y; }
+          else if (y > h + margin) { y = -margin * 0.5; prevY[i] = y; }
+
+          // 励起エネルギー減衰
+          const energy = Math.max(0, particleEnergy[i] - 0.009 * dt);
+          particleEnergy[i] = energy;
+
+          posX[i] = x;
+          posY[i] = y;
+          velX[i] = vx;
+          velY[i] = vy;
+
+          // 速度＋励起度からLUTインデックスを高速算出
+          const speedNorm = Math.min(1.0, Math.sqrt(speedSq) / 11.5);
+          const colorT = Math.max(0, Math.min(1, speedNorm * 0.68 + energy * 0.52 + colorBias[i]));
+          const lutIdx = Math.floor(colorT * (LUT_SIZE - 1));
+
+          ctx.strokeStyle = colorLut[lutIdx];
+          ctx.lineWidth = particleSize[i] * (1 + energy * 0.65);
+
+          ctx.beginPath();
+          ctx.moveTo(prevX[i], prevY[i]);
+          // 低速時でも点として鮮明に見えるよう微小オフセットを保証
+          const segDx = x - prevX[i];
+          const segDy = y - prevY[i];
+          if (segDx * segDx + segDy * segDy < 0.35) {
+            ctx.lineTo(x + 0.6, y + 0.6);
+          } else {
+            ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+
+        // 5. シーンごとの中心天体・グロー表現を描画
+        renderCelestialCores(cx, cy, binX1, binY1, binX2, binY2, pulse, horizonRadius, theme);
+
+        // 6. 超新星衝撃波リングを更新＆描画
+        renderShockwaves(dt);
+
+        // 7. 重力井戸・天文カーソルレティクルを描画
+        renderPointerReticle(theme);
+      }
+
+      /* ------------------------------------------------------------------------
+         中心星／連星／ブラックホール事象の地平線の描画
+         ------------------------------------------------------------------------ */
+      function renderCelestialCores(cx, cy, bx1, by1, bx2, by2, pulse, horizonRadius, theme) {
+        if (state.sceneId === 'nova') {
+          drawGlowingStar(cx, cy, 24 * pulse, 128 * pulse, theme.coreColor, theme.coreHalo);
+        } else if (state.sceneId === 'binary') {
+          drawGlowingStar(bx1, by1, 16 * pulse, 84 * pulse, theme.coreColor, theme.coreHalo);
+          drawGlowingStar(bx2, by2, 14 * (2 - pulse), 76 * (2 - pulse), '#fff3de', theme.coreHalo);
+
+          // 連星を結ぶ微かな潮汐エネルギー弧
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.strokeStyle = 'rgba(230, 202, 160, 0.12)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([3, 7]);
+          ctx.beginPath();
+          ctx.moveTo(bx1, by1);
+          ctx.lineTo(bx2, by2);
+          ctx.stroke();
+          ctx.restore();
+        } else if (state.sceneId === 'horizon') {
+          // 光子球の黄金ハロー
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          const ringGrad = ctx.createRadialGradient(cx, cy, horizonRadius * 0.82, cx, cy, horizonRadius * 2.55);
+          ringGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+          ringGrad.addColorStop(0.18, 'rgba(255, 224, 168, 0.72)');
+          ringGrad.addColorStop(0.36, theme.coreHalo);
+          ringGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = ringGrad;
+          ctx.beginPath();
+          ctx.arc(cx, cy, horizonRadius * 2.55, 0, Math.PI * 2);
+          ctx.fill();
+
+          // 漆黒の事象の地平線コア
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.fillStyle = '#020105';
+          ctx.beginPath();
+          ctx.arc(cx, cy, horizonRadius * 0.94, 0, Math.PI * 2);
+          ctx.fill();
+
+          // 極細のアインシュタインリング
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.strokeStyle = 'rgba(255, 234, 192, 0.62)';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(cx, cy, horizonRadius * 1.02 + Math.sin(state.elapsedTime * 3) * 1.2, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          // 静寂の星雲：極微弱な中心光霧のみ
+          drawGlowingStar(cx, cy, 6 * pulse, 64 * pulse, 'rgba(255,255,255,0.22)', 'rgba(140, 110, 230, 0.08)');
+        }
+      }
+
+      function drawGlowingStar(x, y, coreRadius, haloRadius, coreColor, haloColor) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        const halo = ctx.createRadialGradient(x, y, 0, x, y, haloRadius);
+        halo.addColorStop(0, coreColor);
+        halo.addColorStop(0.16, haloColor);
+        halo.addColorStop(0.55, 'rgba(110, 70, 220, 0.06)');
+        halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(x, y, haloRadius, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 繊細な4方向クロスフレア
+        ctx.strokeStyle = 'rgba(255, 246, 232, 0.34)';
+        ctx.lineWidth = 1;
+        const flareLen = coreRadius * 2.4;
+        ctx.beginPath();
+        ctx.moveTo(x - flareLen, y);
+        ctx.lineTo(x + flareLen, y);
+        ctx.moveTo(x, y - flareLen * 0.72);
+        ctx.lineTo(x, y + flareLen * 0.72);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      /* ------------------------------------------------------------------------
+         超新星衝撃波リングの描画
+         ------------------------------------------------------------------------ */
+      function renderShockwaves(dt) {
+        if (shockwaves.length === 0) return;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = shockwaves.length - 1; i >= 0; i--) {
+          const sw = shockwaves[i];
+          sw.radius += sw.speed * dt;
+          sw.speed *= Math.pow(0.985, dt);
+          const progress = sw.radius / sw.maxRadius;
+          sw.alpha = Math.max(0, (1 - progress) * (1 - progress) * (sw.isSecondary ? 0.62 : 0.92));
+
+          if (progress >= 1 || sw.alpha <= 0.008) {
+            shockwaves.splice(i, 1);
+            continue;
+          }
+
+          const c = sw.color;
+          ctx.strokeStyle = `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${sw.alpha})`;
+          ctx.lineWidth = Math.max(0.6, sw.lineWidth * (1 - progress * 0.65));
+          ctx.beginPath();
+          ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      /* ------------------------------------------------------------------------
+         カーソル天文レティクル＆重力井戸チャージ表現
+         ------------------------------------------------------------------------ */
+      function renderPointerReticle(theme) {
+        if (!pointer.isInside && !pointer.isDown) return;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const px = pointer.x;
+        const py = pointer.y;
+
+        if (pointer.isDown) {
+          const charge = pointer.charge;
+          const baseRadius = 24 + charge * 44;
+          const accent = pointer.isRepel ? theme.repelColor : theme.uiGold;
+
+          // 重力井戸の歪みハロー
+          const wellGrad = ctx.createRadialGradient(px, py, 2, px, py, baseRadius * 1.9);
+          wellGrad.addColorStop(0, pointer.isRepel ? 'rgba(130, 232, 255, 0.35)' : 'rgba(235, 205, 155, 0.35)');
+          wellGrad.addColorStop(0.45, pointer.isRepel ? 'rgba(90, 175, 255, 0.12)' : theme.coreHalo);
+          wellGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = wellGrad;
+          ctx.beginPath();
+          ctx.arc(px, py, baseRadius * 1.9, 0, Math.PI * 2);
+          ctx.fill();
+
+          // 外周リング（反重力時は破線）
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 1.2;
+          if (pointer.isRepel) {
+            ctx.setLineDash([5, 5]);
+          }
+          ctx.beginPath();
+          ctx.arc(px, py, baseRadius, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // 超新星チャージ進捗アーク
+          ctx.strokeStyle = '#fff5e2';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(px, py, baseRadius + 6, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * charge);
+          ctx.stroke();
+
+          // 収束する回転レティクル
+          const rot = state.elapsedTime * (pointer.isRepel ? -2.6 : 2.6);
+          ctx.strokeStyle = 'rgba(255, 244, 224, 0.5)';
+          ctx.lineWidth = 1;
+          for (let k = 0; k < 4; k++) {
+            const a = rot + k * (Math.PI * 0.5);
+            ctx.beginPath();
+            ctx.moveTo(px + Math.cos(a) * (baseRadius - 7), py + Math.sin(a) * (baseRadius - 7));
+            ctx.lineTo(px + Math.cos(a) * (baseRadius + 13), py + Math.sin(a) * (baseRadius + 13));
+            ctx.stroke();
+          }
+        } else {
+          // 待機時の控えめな精密観測レティクル
+          ctx.strokeStyle = 'rgba(230, 202, 160, 0.24)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(px, py, 14, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      /* ========================================================================
+         5. UI制御・テーマ適用・スナップショット保存・イベントバインド
+         ======================================================================== */
+      const sceneReadoutEl = document.getElementById('scene-readout');
+      const metricFpsEl = document.getElementById('metric-fps');
+      const metricParticlesEl = document.getElementById('metric-particles');
+      const metricFieldEl = document.getElementById('metric-field');
+      const toastEl = document.getElementById('toast-banner');
+      const shutterEl = document.getElementById('shutter-flash');
+      const controlDockEl = document.getElementById('control-dock');
+      const btnAudioEl = document.getElementById('btn-audio');
+      const audioLabelEl = document.getElementById('audio-label');
+      const audioBarsEl = document.querySelectorAll('#audio-bars .audio-bar');
+      const btnToggleDockEl = document.getElementById('btn-toggle-dock');
+      const btnPauseEl = document.getElementById('btn-pause');
+
+      const sliderParticles = document.getElementById('slider-particles');
+      const sliderGravity = document.getElementById('slider-gravity');
+      const sliderTrail = document.getElementById('slider-trail');
+      const sliderTimescale = document.getElementById('slider-timescale');
+      const valParticles = document.getElementById('val-particles');
+      const valGravity = document.getElementById('val-gravity');
+      const valTrail = document.getElementById('val-trail');
+      const valTimescale = document.getElementById('val-timescale');
+
+      let toastTimer = null;
+
+      function showToast(message, durationMs = 2200) {
+        toastEl.textContent = message;
+        toastEl.classList.add('visible');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = window.setTimeout(() => {
+          toastEl.classList.remove('visible');
+        }, durationMs);
+      }
+
+      function updateAudioMeterBars() {
+        const levels = synth.getMeterLevels(audioBarsEl.length);
+        for (let i = 0; i < audioBarsEl.length; i++) {
+          const heightPx = Math.round(2 + levels[i] * 10);
+          audioBarsEl[i].style.height = `${heightPx}px`;
+        }
+      }
+
+      // カラーテーマをCSS変数・LUT・背景星野へ一括反映
+      function applyColorTheme(themeId) {
+        const theme = COLOR_THEMES[themeId];
+        if (!theme) return;
+        state.themeId = themeId;
+
+        const root = document.documentElement;
+        root.style.setProperty('--bg-void', theme.bgHex);
+        root.style.setProperty('--accent-primary', theme.uiAccent);
+        root.style.setProperty('--accent-secondary', theme.uiSecondary);
+        root.style.setProperty('--accent-gold', theme.uiGold);
+        root.style.setProperty('--accent-glow', theme.uiGlow);
+
+        buildColorLut(theme);
+        buildStarfieldBackground();
+
+        document.querySelectorAll('#theme-grid .theme-btn').forEach((btn) => {
+          btn.classList.toggle('is-active', btn.dataset.theme === themeId);
+        });
+      }
+
+      // プリセットシーン切替
+      function applyScenePreset(sceneId, announce = true) {
+        const preset = SCENE_PRESETS[sceneId];
+        if (!preset) return;
+        state.sceneId = sceneId;
+        state.gravityStrength = preset.defaultGravity;
+        state.trailPercent = preset.defaultTrail;
+
+        sliderGravity.value = String(preset.defaultGravity);
+        valGravity.textContent = `${preset.defaultGravity.toFixed(2)} G`;
+        sliderTrail.value = String(preset.defaultTrail);
+        valTrail.textContent = `${preset.defaultTrail}%`;
+        sceneReadoutEl.textContent = preset.name;
+
+        document.querySelectorAll('#scene-grid .scene-btn').forEach((btn) => {
+          btn.classList.toggle('is-active', btn.dataset.scene === sceneId);
+        });
+
+        synth.setScene(preset);
+        resetAllParticles();
+
+        if (announce) {
+          showToast(`シーン切替：${preset.name} — ${preset.en}`);
+        }
+      }
+
+      // 観賞モード（Hキー）トグル
+      function toggleZenMode() {
+        state.isZenMode = !state.isZenMode;
+        document.body.classList.toggle('zen-mode', state.isZenMode);
+        if (state.isZenMode) {
+          showToast('観賞モード — HキーでUIを再表示します', 2400);
+        } else {
+          showToast('UIを再表示しました', 1400);
+        }
+      }
+
+      // コントロールパネル開閉
+      function toggleDock() {
+        state.isDockOpen = !state.isDockOpen;
+        controlDockEl.classList.toggle('collapsed', !state.isDockOpen);
+        btnToggleDockEl.classList.toggle('is-active', state.isDockOpen);
+      }
+
+      // 一時停止／再開
+      function togglePause() {
+        state.isPaused = !state.isPaused;
+        btnPauseEl.textContent = state.isPaused ? '再開する (Space)' : '一時停止 (Space)';
+        metricFieldEl.textContent = state.isPaused ? '時間停止' : '安定軌道';
+        showToast(state.isPaused ? 'シミュレーションを一時停止しました' : 'シミュレーションを再開しました', 1500);
+      }
+
+      // PNGスナップショット保存（繊細なクレジット印字付き）
+      function captureSnapshot() {
+        shutterEl.classList.add('active');
+        window.setTimeout(() => shutterEl.classList.remove('active'), 110);
+
+        const exportCanvas = document.createElement('canvas');
+        exportCanvas.width = canvas.width;
+        exportCanvas.height = canvas.height;
+        const eCtx = exportCanvas.getContext('2d');
+        eCtx.drawImage(canvas, 0, 0);
+
+        // 右下に控えめな観測記録ウォーターマークを焼き込み
+        const pad = 28 * state.dpr;
+        eCtx.save();
+        eCtx.font = `${12 * state.dpr}px Georgia, serif`;
+        eCtx.fillStyle = 'rgba(235, 212, 174, 0.56)';
+        eCtx.textAlign = 'right';
+        const preset = SCENE_PRESETS[state.sceneId];
+        eCtx.fillText(`ULTRAVIOLET NOVA  //  ${preset.name}`, exportCanvas.width - pad, exportCanvas.height - pad);
+        eCtx.restore();
+
+        const now = new Date();
+        const stamp = [
+          now.getFullYear(),
+          String(now.getMonth() + 1).padStart(2, '0'),
+          String(now.getDate()).padStart(2, '0'),
+          '-',
+          String(now.getHours()).padStart(2, '0'),
+          String(now.getMinutes()).padStart(2, '0'),
+          String(now.getSeconds()).padStart(2, '0')
+        ].join('');
+
+        const link = document.createElement('a');
+        link.download = `ultraviolet-nova-${stamp}.png`;
+        link.href = exportCanvas.toDataURL('image/png');
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+
+        showToast('スナップショットをPNG形式で保存しました', 2200);
+      }
+
+      /* ------------------------------------------------------------------------
+         ポインター＆キーボードイベント登録
+         ------------------------------------------------------------------------ */
+      canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+      canvas.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.button !== 2) return;
+        canvas.setPointerCapture(e.pointerId);
+        pointer.x = e.clientX;
+        pointer.y = e.clientY;
+        pointer.isDown = true;
+        pointer.isInside = true;
+        pointer.isRepel = (e.button === 2) || e.shiftKey || pointer.shiftHeld;
+        pointer.downStartTime = performance.now();
+        pointer.charge = 0.08;
+        metricFieldEl.textContent = pointer.isRepel ? '反重力場生成中' : '重力井戸生成中';
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        pointer.x = e.clientX;
+        pointer.y = e.clientY;
+        pointer.isInside = true;
+        if (pointer.isDown && e.buttons === 1) {
+          pointer.isRepel = e.shiftKey || pointer.shiftHeld;
+          metricFieldEl.textContent = pointer.isRepel ? '反重力場生成中' : '重力井戸生成中';
+        }
+      });
+
+      function releasePointer(e) {
+        if (!pointer.isDown) return;
+        const heldSec = (performance.now() - pointer.downStartTime) / 1000;
+        const burstPower = Math.max(0.28, Math.min(1.0, 0.28 + heldSec * 0.56));
+        triggerSupernovaBurst(pointer.x, pointer.y, burstPower);
+
+        pointer.isDown = false;
+        pointer.isRepel = false;
+        metricFieldEl.textContent = state.isPaused ? '時間停止' : '超新星余波';
+        window.setTimeout(() => {
+          if (!pointer.isDown && !state.isPaused) {
+            metricFieldEl.textContent = '安定軌道';
+          }
+        }, 1200);
+
+        if (e && e.pointerId !== undefined && canvas.hasPointerCapture(e.pointerId)) {
+          canvas.releasePointerCapture(e.pointerId);
+        }
+      }
+
+      canvas.addEventListener('pointerup', releasePointer);
+      canvas.addEventListener('pointercancel', releasePointer);
+      canvas.addEventListener('pointerleave', () => {
+        pointer.isInside = false;
+      });
+
+      // UIボタン類
+      btnAudioEl.addEventListener('click', async () => {
+        const enabled = await synth.toggle();
+        btnAudioEl.classList.toggle('is-active', enabled);
+        audioLabelEl.textContent = enabled ? '音響 ON' : '音響 OFF';
+        showToast(enabled ? '宇宙アンビエントシンセを起動しました' : '音響をミュートしました', 1800);
+      });
+
+      document.getElementById('btn-snapshot').addEventListener('click', captureSnapshot);
+      document.getElementById('btn-zen').addEventListener('click', toggleZenMode);
+      btnToggleDockEl.addEventListener('click', toggleDock);
+      btnPauseEl.addEventListener('click', togglePause);
+
+      document.getElementById('btn-reset').addEventListener('click', () => {
+        resetAllParticles();
+        showToast('粒子軌道と星雲を再配置しました', 1600);
+      });
+
+      document.getElementById('btn-center-burst').addEventListener('click', () => {
+        triggerSupernovaBurst(state.width * 0.5, state.height * 0.5, 0.92);
+      });
+
+      // シーンボタン群
+      document.querySelectorAll('#scene-grid .scene-btn').forEach((btn) => {
+        btn.addEventListener('click', () => applyScenePreset(btn.dataset.scene, true));
+      });
+
+      // テーマボタン群
+      document.querySelectorAll('#theme-grid .theme-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          applyColorTheme(btn.dataset.theme);
+          showToast(`色彩テーマ：${COLOR_THEMES[btn.dataset.theme].name}`, 1600);
+        });
+      });
+
+      // パラメータスライダー群
+      sliderParticles.addEventListener('input', (e) => {
+        const newCount = parseInt(e.target.value, 10);
+        const oldCount = state.particleCount;
+        state.particleCount = newCount;
+        if (newCount > oldCount) {
+          for (let i = oldCount; i < newCount; i++) {
+            initSingleParticle(i, state.sceneId);
+          }
+        }
+        const formatted = newCount.toLocaleString('ja-JP');
+        valParticles.textContent = formatted;
+        metricParticlesEl.textContent = formatted;
+      });
+
+      sliderGravity.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        state.gravityStrength = val;
+        valGravity.textContent = `${val.toFixed(2)} G`;
+      });
+
+      sliderTrail.addEventListener('input', (e) => {
+        const val = parseInt(e.target.value, 10);
+        state.trailPercent = val;
+        valTrail.textContent = `${val}%`;
+      });
+
+      sliderTimescale.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        state.timeScale = val;
+        valTimescale.textContent = `${val.toFixed(2)}x`;
+      });
+
+      // キーボードショートカット
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Shift') {
+          pointer.shiftHeld = true;
+          return;
+        }
+        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+          return;
+        }
+
+        const key = e.key.toLowerCase();
+        if (key === 'h') {
+          toggleZenMode();
+        } else if (e.code === 'Space') {
+          e.preventDefault();
+          togglePause();
+        } else if (key === 'm') {
+          btnAudioEl.click();
+        } else if (key === 's') {
+          captureSnapshot();
+        } else if (key === 'r') {
+          resetAllParticles();
+          showToast('粒子軌道と星雲を再配置しました', 1600);
+        } else if (key === '1') {
+          applyScenePreset('nova', true);
+        } else if (key === '2') {
+          applyScenePreset('binary', true);
+        } else if (key === '3') {
+          applyScenePreset('horizon', true);
+        } else if (key === '4') {
+          applyScenePreset('nebula', true);
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        if (e.key === 'Shift') {
+          pointer.shiftHeld = false;
+        }
+      });
+
+      window.addEventListener('resize', resizeCanvas);
+
+      /* ========================================================================
+         6. 初期化＆メインループ開始
+         ======================================================================== */
+      applyColorTheme('ultraviolet');
+      resizeCanvas();
+      applyScenePreset('nova', false);
+
+      // 起動直後に繊細な開花パルスを発生させて空間に生命感を宿す
+      window.setTimeout(() => {
+        triggerSupernovaBurst(state.width * 0.5, state.height * 0.5, 0.42);
+      }, 360);
+
+      requestAnimationFrame(stepAndRender);
+    })();
+  </script>
+</body>
+</html>
